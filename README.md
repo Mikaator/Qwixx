@@ -37,8 +37,13 @@ npx wrangler deploy
 | `public/game.js` | Qwixx-Regeln, die Server und Browser gemeinsam nutzen |
 | `public/app.js` | Oberfläche: Start, Lobby, Karte, Würfel, Abrechnung |
 | `public/fx.js` | Sounds (WebAudio, keine Dateien) + Konfetti |
+| `public/avatar.js` | Avatar-Editor: Buchstabe, Emoji oder eigenes Foto (wird im Browser auf 160×160 verkleinert) |
 | `public/qr.js` | QR-Code-Generator für den Beitreten-Link (ohne externe Dienste) |
 | `public/style.css` | Design („Spieleabend am Holztisch"), siehe `DESIGN.md` |
+
+Jeder kann sich auf der Startseite oder in der Lobby (Tippen auf den eigenen Avatar) einen Avatar machen: Anfangsbuchstabe auf einer Farbe, ein Emoji oder ein eigenes Foto zum Zuschneiden. Fotos werden getrennt vom Spielstand gespeichert und nur an die Leute in derselben Lobby geschickt.
+
+Die Abrechnung hält den Gesamtstand verdeckt. Zuerst kommen die Punkte Reihe für Reihe, dann die Fehlwürfe. Danach werden die Plätze von hinten aufgedeckt. Im Finale zählen die letzten beiden gleichzeitig hoch, und wer zuerst stehen bleibt, ist Zweiter.
 
 In der Lobby gibt es einen QR-Code: mit der Handykamera scannen, Namen eingeben, fertig. Antippen zeigt ihn groß.
 

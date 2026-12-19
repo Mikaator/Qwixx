@@ -28,7 +28,7 @@ export class QwixxRoom extends DurableObject {
     var self = this;
     ctx.blockConcurrencyWhile(async function () {
       var st = await ctx.storage.get('state');
-      if (st) self.room = new Room(st);
+      if (st) self.room = new Room(st, null, (await ctx.storage.get('photos')) || {});
       if (self.room) self.rebuildConnected();
     });
   }
@@ -64,7 +64,7 @@ export class QwixxRoom extends DurableObject {
       }
       var st = newRoomState(code);
       st.mode = create === 'card' ? 'card' : 'dice';
-      this.room = new Room(st);
+      this.room = new Room(st, null, {});
     }
     server.serializeAttachment({ pid: null });
     return new Response(null, { status: 101, webSocket: client });
@@ -77,7 +77,7 @@ export class QwixxRoom extends DurableObject {
     var att = ws.deserializeAttachment() || {};
 
     if (msg.t === 'join') {
-      var r = this.room.join(msg.name, msg.token);
+      var r = this.room.join(msg.name, msg.token, msg.avatar);
       if (r.error) {
         ws.send(JSON.stringify({ t: 'fatal', error: r.error }));
         ws.close(4000, 'join failed');
@@ -95,7 +95,9 @@ export class QwixxRoom extends DurableObject {
       ws.serializeAttachment({ pid: r.pid });
       this.room.setConnected(r.pid, true);
       ws.send(JSON.stringify({ t: 'welcome', pid: r.pid, token: r.token }));
-      await this.commit();
+      ws.send(JSON.stringify({ t: 'photos', photos: this.room.photos, full: true }));
+      if (r.photoChanged) this.sendPhoto(r.pid);
+      await this.commit(r.photoChanged);
       return;
     }
 
@@ -106,6 +108,7 @@ export class QwixxRoom extends DurableObject {
       ws.send(JSON.stringify({ t: 'error', error: res.error }));
       return;
     }
+    if (res.photoChanged) this.sendPhoto(res.pid);
     if (res.left) {
       ws.serializeAttachment({ pid: null });
       ws.send(JSON.stringify({ t: 'left' }));
@@ -121,7 +124,18 @@ export class QwixxRoom extends DurableObject {
         }
       }
     }
-    await this.commit();
+    await this.commit(res.photoChanged || res.left || res.kicked || msg.t === 'restart');
+  }
+
+  sendPhoto(pid) {
+    var one = {};
+    one[pid] = this.room.photos[pid] || null;
+    var payload = JSON.stringify({ t: 'photos', photos: one });
+    var socks = this.ctx.getWebSockets();
+    for (var i = 0; i < socks.length; i++) {
+      var a = socks[i].deserializeAttachment();
+      if (a && a.pid) { try { socks[i].send(payload); } catch (e) {} }
+    }
   }
 
   async webSocketClose(ws) { await this.dropSocket(ws); }
@@ -141,8 +155,9 @@ export class QwixxRoom extends DurableObject {
     await this.commit();
   }
 
-  async commit() {
+  async commit(photosChanged) {
     await this.ctx.storage.put('state', this.room.s);
+    if (photosChanged) await this.ctx.storage.put('photos', this.room.photos);
     await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
     var payload = JSON.stringify({ t: 'state', state: this.room.publicState() });
     var socks = this.ctx.getWebSockets();

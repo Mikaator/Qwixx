@@ -48,6 +48,7 @@ server.on('upgrade', (req, sock) => {
   }
   const R = rooms[code];
   R.socks.add(ws);
+  const sendPhoto = (pid) => { const o = {}; o[pid] = R.room.photos[pid] || null; const pl = JSON.stringify({ t: 'photos', photos: o }); for (const s of R.socks) if (s.pid) s.send(pl); };
   const broadcast = () => { const pl = JSON.stringify({ t: 'state', state: R.room.publicState() }); for (const s of R.socks) if (s.pid) s.send(pl); };
 
   let buf = Buffer.alloc(0);
@@ -65,16 +66,20 @@ server.on('upgrade', (req, sock) => {
       if (op !== 1) continue;
       let msg; try { msg = JSON.parse(data.toString()); } catch (e) { continue; }
       if (msg.t === 'join') {
-        const r = R.room.join(msg.name, msg.token);
+        const r = R.room.join(msg.name, msg.token, msg.avatar);
         if (r.error) { ws.send(JSON.stringify({ t: 'fatal', error: r.error })); ws.close(); continue; }
         for (const s of R.socks) if (s !== ws && s.pid === r.pid) { s.pid = null; s.close(); }
         ws.pid = r.pid; R.room.setConnected(r.pid, true);
-        ws.send(JSON.stringify({ t: 'welcome', pid: r.pid, token: r.token })); broadcast(); continue;
+        ws.send(JSON.stringify({ t: 'welcome', pid: r.pid, token: r.token }));
+        ws.send(JSON.stringify({ t: 'photos', photos: R.room.photos, full: true }));
+        if (r.photoChanged) sendPhoto(r.pid);
+        broadcast(); continue;
       }
       if (!ws.pid) continue;
       if (msg.t === 'ping') { ws.send('{"t":"pong"}'); continue; }
       const res = R.room.handle(ws.pid, msg);
       if (res.error) { ws.send(JSON.stringify({ t: 'error', error: res.error })); continue; }
+      if (res.photoChanged) sendPhoto(res.pid);
       if (res.left) { ws.pid = null; ws.send('{"t":"left"}'); }
       if (res.kicked) for (const s of R.socks) if (s.pid === res.kicked) { s.pid = null; s.send(JSON.stringify({ t: 'fatal', error: 'Du wurdest aus der Lobby entfernt.' })); s.close(); }
       broadcast();

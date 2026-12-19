@@ -4,6 +4,7 @@ import {
 } from './game.js';
 import { sfx, unlockAudio, confetti, toggleMute, isMuted } from './fx.js';
 import { qrSVG } from './qr.js';
+import { avatarHTML, loadMyAvatar, saveMyAvatar, openAvatarEditor } from './avatar.js';
 
 // ---------------- Zustand ----------------
 const app = document.getElementById('app');
@@ -19,6 +20,7 @@ let intentionalClose = false, retry = 0, pingTimer = null;
 let pendingCreate = null;
 let viewingPid = null;
 let logOpen = false;
+let photos = {};              // pid -> Foto (kommt getrennt vom Spielstand)
 
 const AVA = ['#d42a3c', '#c99500', '#1e9a4c', '#283f8f', '#1f2026', '#8b4fb0'];
 const DIE_ORDER = ['w1', 'w2', 'red', 'yellow', 'green', 'blue'];
@@ -65,7 +67,7 @@ function connect(c, createMode) {
   ws = new WebSocket(url);
   ws.onopen = () => {
     retry = 0;
-    ws.send(JSON.stringify({ t: 'join', name: ls.get('qwixx:name') || '', token: ls.get('qwixx:tok:' + code) || '' }));
+    ws.send(JSON.stringify({ t: 'join', name: ls.get('qwixx:name') || '', token: ls.get('qwixx:tok:' + code) || '', avatar: loadMyAvatar() }));
     clearInterval(pingTimer);
     pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 25000);
   };
@@ -76,6 +78,10 @@ function connect(c, createMode) {
       ls.set('qwixx:tok:' + code, m.token);
       pendingCreate = null;
       history.replaceState(null, '', '?code=' + code);
+    } else if (m.t === 'photos') {
+      if (m.full) photos = {};
+      for (const k in m.photos) { if (m.photos[k]) photos[k] = m.photos[k]; else delete photos[k]; }
+      if (st) render();
     } else if (m.t === 'state') {
       onState(m.state);
     } else if (m.t === 'error') {
@@ -187,9 +193,16 @@ function playerById(id) {
   for (const p of st.players) if (p.id === id) return p;
   return null;
 }
-function avatarColor(id) {
-  const i = st ? st.players.findIndex((p) => p.id === id) : 0;
-  return AVA[(i < 0 ? 0 : i) % AVA.length];
+function pAv(p, cls) {
+  return avatarHTML(p.avatar, p.name, photos[p.id], cls);
+}
+function editMyAvatar() {
+  const cur = loadMyAvatar();
+  openAvatarEditor(cur, ls.get('qwixx:name') || '?', (a) => {
+    saveMyAvatar(a);
+    if (st) send({ t: 'avatar', avatar: a });
+    else renderHome();
+  });
 }
 
 // ---------------- Render-Router ----------------
@@ -237,10 +250,14 @@ function renderHome(err) {
   bar.classList.add('hidden');
   const params = new URLSearchParams(location.search);
   const qcode = (params.get('code') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  const myAv = loadMyAvatar();
   app.innerHTML = logoHTML('online – jeder mit seinem eigenen Block') + `
   <div class="two-col"><div>
   <div class="paper tilt-l">
-    <div class="field"><label for="name">Dein Name</label><input id="name" maxlength="16" autocomplete="off" placeholder="z. B. Amelie" value="${esc(ls.get('qwixx:name') || '')}"></div>
+    <div class="name-row">
+      <button class="av-btn" id="myav" aria-label="Avatar gestalten">${avatarHTML(myAv, ls.get('qwixx:name') || '?', myAv.img, 'lg')}<span class="pen">✎</span></button>
+      <div class="field"><label for="name">Dein Name</label><input id="name" maxlength="16" autocomplete="off" placeholder="z. B. Amelie" value="${esc(ls.get('qwixx:name') || '')}"></div>
+    </div>
     ${qcode ? `
       <div class="field"><label for="code">Lobby-Code</label><input id="code" class="code-input" maxlength="4" value="${esc(qcode)}"></div>
       <button class="btn green wide" id="join">Lobby ${esc(qcode)} beitreten</button>
@@ -263,6 +280,10 @@ function renderHome(err) {
 
   if (err) toast(err, 'err');
   const nameEl = document.getElementById('name');
+  document.getElementById('myav').onclick = () => { ls.set('qwixx:name', nameEl.value.trim()); editMyAvatar(); };
+  nameEl.addEventListener('input', () => {
+    if (myAv.k === 'letter') { const el = document.querySelector('#myav .avt'); if (el) el.textContent = (nameEl.value.trim() || '?').charAt(0).toUpperCase(); }
+  });
   const codeEl = document.getElementById('code');
   const need = () => {
     const n = nameEl.value.trim();
@@ -308,7 +329,7 @@ function renderLobby() {
   <div class="stack"><div class="paper tilt-r">
     <div class="panel-title">Spieler (${st.players.length}/6)</div>
     <ul class="plist">${st.players.map((p) => `
-      <li><div class="avatar" style="background:${avatarColor(p.id)}">${esc(p.name.charAt(0).toUpperCase())}</div>
+      <li>${p.id === me ? `<button class="av-btn small" id="lobby-av" aria-label="Avatar ändern">${pAv(p, 'md')}<span class="pen">✎</span></button>` : pAv(p, 'md')}
       <div><span class="pname">${esc(p.name)}</span>${p.id === st.hostId ? '<span class="tag">Host</span>' : ''}${p.id === me ? '<span class="tag me">Du</span>' : ''}${p.connected ? '' : '<span class="tag off">offline</span>'}</div>
       <div>${isHost && p.id !== me ? `<button class="kick" data-kick="${p.id}" title="Entfernen">✕</button>` : ''}</div></li>`).join('')}
     </ul>
@@ -320,6 +341,7 @@ function renderLobby() {
   <div class="gap16"></div>${rulesHTML()}`;
 
   document.getElementById('share').onclick = shareLink;
+  document.getElementById('lobby-av').onclick = editMyAvatar;
   document.getElementById('qr').onclick = () => openModal(`<div class="qr-big">${qrHTML()}</div><div class="qr-big-code">${esc(st.code)}</div><p class="qr-hint">Kamera drauf halten, Link öffnen, Namen eingeben – fertig.</p>`, 'Zum Beitreten scannen');
   document.getElementById('leave').onclick = () => { send({ t: 'leave' }); };
   const sb = document.getElementById('start');
@@ -409,7 +431,7 @@ function miniHTML(p) {
   });
   const pens = p.sheet.penalties ? '✕'.repeat(p.sheet.penalties) + ' Fehlwurf' + (p.sheet.penalties > 1 ? 'e' : '') : '';
   return `<div class="mini${st.activeId === p.id && st.mode === 'dice' ? ' active' : ''}" data-view="${p.id}">
-    <div class="top"><div class="nm">${esc(p.name)}</div></div>
+    <div class="top">${pAv(p, 'xs')}<div class="nm">${esc(p.name)}</div></div>
     ${rows}<div class="pen">${pens || '&nbsp;'}</div></div>`;
 }
 
@@ -509,7 +531,7 @@ function seatsHTML() {
     const s = statusOf(p);
     const on = st.mode === 'dice' && st.activeId === p.id && st.phase !== 'ended';
     return `<div class="seat${on ? ' on' : ''}${p.id === me ? ' me' : ''}${p.connected ? '' : ' off'}">
-      <span class="av" style="background:${avatarColor(p.id)}">${esc(p.name.charAt(0).toUpperCase())}${on ? '<em>🎲</em>' : ''}</span>
+      <span class="av">${pAv(p, 'sm')}${on ? '<em>🎲</em>' : ''}</span>
       <span class="sx"><span class="sn">${esc(p.name)}${p.id === me ? ' (du)' : ''}</span><span class="ss ${s ? s[1] : ''}">${s ? s[0] : '&nbsp;'}</span></span></div>`;
   }).join('') + '</div>';
 }
@@ -697,23 +719,21 @@ async function runEval() {
   if (!st || !st.results || evalRunning) return;
   evalRunning = true;
   skipEval = false;
-  const res = st.results;
+  const res = st.results;                       // nach Punkten sortiert (bester zuerst)
   const byId = {};
   res.forEach((r) => byId[r.id] = r);
-  const lanesOrder = st.players.filter((p) => byId[p.id]);
-  let maxPos = 1;
-  res.forEach((r) => { const pos = r.score.total + r.score.minus; if (pos > maxPos) maxPos = pos; });
+  const order = st.players.filter((p) => byId[p.id]);   // Startreihenfolge = Sitzreihenfolge
 
   const ov = document.createElement('div');
   ov.id = 'eval';
   ov.innerHTML = `<canvas></canvas><button class="btn small light skip" id="ev-skip">Überspringen ⏭</button><div class="inner">
     <div class="ev-title">Die Abrechnung</div><div class="ev-sub">${esc(st.endReason || '')}</div>
     <div class="ev-stage" id="ev-stage"></div>
-    <div class="lanes" id="lanes">${lanesOrder.map((p) => `
-      <div class="lane" data-id="${p.id}"><div class="rk"></div>
-        <div class="who"><div class="n">${esc(p.name)}${p.id === me ? ' <span style="font-size:20px;opacity:.7">(du)</span>' : ''}</div>
-          <div class="bar">${COLORS.map((c) => `<div class="seg ${c}"></div>`).join('')}<div class="eraser"></div></div></div>
-        <div class="tot">0</div></div>`).join('')}</div>
+    <div class="lanes" id="lanes">${order.map((p) => `
+      <div class="lane" data-id="${p.id}"><div class="rk"></div><div class="lav">${pAv(p, 'md')}</div>
+        <div class="who"><div class="n">${esc(p.name)}${p.id === me ? ' <span class="du">(du)</span>' : ''}</div>
+          <div class="bar"><div class="fill"></div></div></div>
+        <div class="tot q">?</div></div>`).join('')}</div>
     <div id="ev-final"></div></div>`;
   const old = document.getElementById('eval');
   if (old) old.remove();
@@ -723,98 +743,163 @@ async function runEval() {
   const stage = document.getElementById('ev-stage');
   const lanes = {};
   ov.querySelectorAll('.lane').forEach((el) => lanes[el.getAttribute('data-id')] = el);
-  const running = {};
-  lanesOrder.forEach((p) => running[p.id] = 0);
-  const setStage = (txt, bg, fg) => { stage.innerHTML = `<span class="chip" style="background:${bg};color:${fg || '#fff'}">${txt}</span>`; sfx.stage(); };
+  const laneH = () => lanes[order[0].id].offsetHeight + 10;
+  const setStage = (html, bg, fg) => {
+    stage.innerHTML = bg ? `<span class="chip" style="background:${bg};color:${fg || '#fff'}">${html}</span>` : `<div class="drum">${html}</div>`;
+    if (bg && !skipEval) sfx.stage();
+  };
   const pop = (lane, txt, color) => {
     if (skipEval) return;
     const el = document.createElement('div');
     el.className = 'pop'; el.style.color = color; el.textContent = txt;
     lane.appendChild(el); setTimeout(() => el.remove(), 1400);
   };
+  const fill = (id, pct, bgc) => { const f = lanes[id].querySelector('.fill'); f.style.background = bgc; f.style.width = pct + '%'; };
 
   await sleep(900);
-  const colBg = { red: '#d42a3c', yellow: '#f3c22b', green: '#1e9a4c', blue: '#283f8f' };
+
+  // 1) Reihe für Reihe – nur die Punkte dieser Reihe, der Gesamtstand bleibt verdeckt
+  const colBg = { red: '#d42a3c', yellow: '#f3c22b', green: '#1e9a4c', blue: '#3f63d6' };
   for (const c of COLORS) {
     setStage(COLOR_NAMES[c], colBg[c], c === 'yellow' ? '#3a2c00' : '#fff');
-    await sleep(450);
-    const jobs = [];
-    lanesOrder.forEach((p) => {
+    order.forEach((p) => fill(p.id, 0, colBg[c]));
+    await sleep(500);
+    let max = 1, best = [];
+    res.forEach((r) => { const v = r.score.rows[c].points; if (v > max) { max = v; best = [r.id]; } else if (v === max) best.push(r.id); });
+    order.forEach((p) => {
       const r = byId[p.id].score.rows[c];
-      const lane = lanes[p.id];
-      lane.querySelector('.seg.' + c).style.width = (r.points / maxPos * 100) + '%';
-      if (r.points) pop(lane, '+' + r.points + ' (' + r.crosses + '×)', colBg[c] === '#283f8f' ? '#8fa6ff' : colBg[c]);
-      jobs.push(countUp(lane.querySelector('.tot'), running[p.id], running[p.id] + r.points, 1000));
-      running[p.id] += r.points;
+      fill(p.id, r.points / max * 100, colBg[c]);
+      pop(lanes[p.id], r.points ? '+' + r.points : '0', r.points ? colBg[c] : '#8a7a6a');
+      lanes[p.id].classList.toggle('rowbest', r.points > 0 && best.indexOf(p.id) >= 0);
     });
-    if (!skipEval) { for (let i = 0; i < 8; i++) setTimeout(() => sfx.tick(i), i * 110); }
-    await Promise.all(jobs);
-    await sleep(600);
+    if (!skipEval) for (let i = 0; i < 6; i++) setTimeout(() => sfx.tick(i), i * 110);
+    await sleep(1500);
+    order.forEach((p) => lanes[p.id].classList.remove('rowbest'));
   }
 
-  // Fehlwürfe
-  const anyPen = res.some((r) => r.score.penalties > 0);
-  if (anyPen) {
+  // 2) Fehlwürfe
+  const maxMinus = Math.max.apply(null, res.map((r) => r.score.minus));
+  if (maxMinus > 0) {
     setStage('Fehlwürfe', '#3a3a3a');
-    await sleep(600);
-    const jobs = [];
-    lanesOrder.forEach((p) => {
+    order.forEach((p) => fill(p.id, 0, 'repeating-linear-gradient(45deg,#7a1220 0 6px,#a81b2c 6px 12px)'));
+    await sleep(500);
+    order.forEach((p) => {
       const sc = byId[p.id].score;
-      if (!sc.minus) return;
+      if (!sc.minus) { pop(lanes[p.id], 'sauber ✓', '#8be0aa'); return; }
+      fill(p.id, sc.minus / maxMinus * 100, 'repeating-linear-gradient(45deg,#7a1220 0 6px,#a81b2c 6px 12px)');
       const lane = lanes[p.id];
-      const posPct = (sc.total + sc.minus) / maxPos * 100;
-      const er = lane.querySelector('.eraser');
-      er.style.right = (100 - posPct) + '%';
-      er.style.width = Math.min(sc.minus, sc.total + sc.minus) / maxPos * 100 + '%';
       lane.classList.remove('shake'); void lane.offsetWidth; lane.classList.add('shake');
       pop(lane, '−' + sc.minus, '#ff5c6c');
-      jobs.push(countUp(lane.querySelector('.tot'), running[p.id], sc.total, 1000));
-      running[p.id] = sc.total;
     });
     if (!skipEval) sfx.penalty();
-    await Promise.all(jobs);
-    await sleep(1000);
+    await sleep(1600);
   }
 
-  // Trommelwirbel + Rangfolge
-  stage.innerHTML = '<div class="drum">Und gewonnen hat …</div>';
-  if (!skipEval) sfx.drumroll(2.6);
-  await sleep(2700);
-  stage.innerHTML = '';
+  // 3) Gesamtwertung – von hinten aufdecken
+  order.forEach((p) => fill(p.id, 0, 'transparent'));
+  ov.classList.add('reveal');
+  setStage('Und jetzt die Gesamtwertung …');
+  if (!skipEval) sfx.drumroll(1.6);
+  await sleep(1900);
 
-  const laneEls = lanesOrder.map((p) => lanes[p.id]);
-  const h = laneEls[0].offsetHeight + 10;
-  const sortedIds = res.map((r) => r.id);
-  lanesOrder.forEach((p, i) => {
-    const target = sortedIds.indexOf(p.id);
-    lanes[p.id].style.transform = 'translateY(' + (target - i) * h + 'px)';
-  });
-  await sleep(1000);
+  const revealed = [];
+  const layout = () => {
+    const hidden = order.filter((p) => revealed.indexOf(p.id) < 0).map((p) => p.id);
+    const rev = revealed.slice().sort((x, y) => res.findIndex((r) => r.id === x) - res.findIndex((r) => r.id === y));
+    const target = hidden.concat(rev);
+    const h = laneH();
+    order.forEach((p, i) => { lanes[p.id].style.transform = 'translateY(' + (target.indexOf(p.id) - i) * h + 'px)'; });
+  };
   const medal = (rk) => (rk === 1 ? '🥇' : rk === 2 ? '🥈' : rk === 3 ? '🥉' : rk + '.');
-  for (let i = res.length - 1; i >= 0; i--) {
-    const r = res[i];
-    const rk = lanes[r.id].querySelector('.rk');
-    rk.textContent = medal(r.rank);
-    rk.classList.add('show');
-    if (r.rank !== 1) { sfx.tick(10 - i); await sleep(550); }
+  const showRank = (r) => { const el = lanes[r.id].querySelector('.rk'); el.textContent = medal(r.rank); el.classList.add('show'); };
+
+  const finalists = res.filter((r, i) => i < 2 || r.rank === 1 || (res[1] && r.rank === res[1].rank && r.rank <= 2));
+  const others = res.filter((r) => finalists.indexOf(r) < 0);
+  for (let i = others.length - 1; i >= 0; i--) {
+    const r = others[i];
+    setStage('Platz ' + r.rank + ' geht an …');
+    if (!skipEval) sfx.drumroll(0.9);
+    await sleep(1100);
+    const lane = lanes[r.id];
+    const tot = lane.querySelector('.tot');
+    tot.classList.remove('q');
+    await countUp(tot, 0, r.score.total, 700);
+    showRank(r);
+    lane.classList.add('out');
+    revealed.push(r.id);
+    if (!skipEval) sfx.tick(3);
+    layout();
+    await sleep(900);
   }
-  // Sieger
+
+  // 4) Das Finale: die letzten beiden zählen gleichzeitig hoch – wer zuerst stehen bleibt, hat verloren
   const winners = res.filter((r) => r.rank === 1);
+  if (finalists.length >= 2) {
+    setStage('Das Finale!', '#f5c542', '#1f2026');
+    finalists.forEach((r) => { lanes[r.id].classList.add('final'); lanes[r.id].querySelector('.tot').classList.remove('q'); });
+    if (!skipEval) sfx.drumroll(1.3);
+    await sleep(1400);
+    const W = Math.max.apply(null, finalists.map((r) => r.score.total));
+    const start = Math.min(0, Math.min.apply(null, finalists.map((r) => r.score.total)));
+    const dur = Math.min(5200, Math.max(2600, (W - start) * 70));
+    const stopped = {};
+    await new Promise((done) => {
+      const t0 = performance.now();
+      let lastV = null;
+      function frame(now) {
+        const k = skipEval ? 1 : Math.min(1, (now - t0) / dur);
+        const f = 1 - Math.pow(1 - k, 2.2);         // wird zum Ende hin langsamer
+        const v = Math.round(start + (W - start) * f);
+        finalists.forEach((r) => {
+          const tot = lanes[r.id].querySelector('.tot');
+          const shown = Math.min(v, r.score.total);
+          tot.textContent = shown;
+          if (shown === r.score.total && !stopped[r.id] && (r.score.total < W || k >= 1)) {
+            stopped[r.id] = true;
+            if (r.score.total < W) {
+              lanes[r.id].classList.add('stopped');
+              showRank(r);
+              if (!skipEval) sfx.penalty();
+              pop(lanes[r.id], 'Ende bei ' + r.score.total, '#e8c99a');
+            }
+          }
+        });
+        if (v !== lastV && !skipEval) { sfx.tick(Math.min(12, Math.floor(f * 12))); lastV = v; }
+        if (k < 1) requestAnimationFrame(frame); else done();
+      }
+      requestAnimationFrame(frame);
+    });
+    finalists.forEach((r) => { lanes[r.id].classList.remove('final'); if (r.rank !== 1) { lanes[r.id].classList.add('out'); revealed.push(r.id); } });
+  } else {
+    const r = res[0];
+    const tot = lanes[r.id].querySelector('.tot');
+    tot.classList.remove('q');
+    await countUp(tot, 0, r.score.total, 1200);
+  }
+  winners.forEach((w) => { showRank(w); if (revealed.indexOf(w.id) < 0) revealed.push(w.id); });
+  layout();
+
+  // 5) Sieger
   winners.forEach((w) => { lanes[w.id].classList.add('win'); const cr = document.createElement('div'); cr.className = 'crown'; cr.textContent = '👑'; lanes[w.id].appendChild(cr); });
-  res.filter((r) => r.rank !== 1).forEach((r) => lanes[r.id].classList.add('dim'));
+  stage.innerHTML = '';
   sfx.cymbal(); setTimeout(sfx.fanfare, 150);
   confetti(canvas, 6);
   const fin = document.getElementById('ev-final');
   const youWon = winners.some((w) => w.id === me);
-  fin.innerHTML = `<div class="winner"><div class="w1">${winners.length > 1 ? 'Unentschieden!' : (youWon ? 'Du hast gewonnen!' : 'Sieger')}</div>
-    <div class="w2">${winners.map((w) => esc(w.name)).join(' & ')}</div><div class="w3">${winners[0].score.total} Punkte</div></div>
+  const second = res.find((r) => r.rank !== 1);
+  const margin = second ? winners[0].score.total - second.score.total : null;
+  const wp = winners.map((w) => playerById(w.id)).filter(Boolean);
+  fin.innerHTML = `<div class="winner"><div class="w-av">${wp.map((p) => pAv(p, 'xl')).join('')}</div>
+    <div class="w1">${winners.length > 1 ? 'Unentschieden!' : (youWon ? 'Du hast gewonnen!' : 'Gewonnen hat')}</div>
+    <div class="w2">${winners.map((w) => esc(w.name)).join(' & ')}</div><div class="w3">${winners[0].score.total} Punkte${margin !== null && margin > 0 && margin <= 5 ? ` – nur ${margin} ${margin === 1 ? 'Punkt' : 'Punkte'} Vorsprung!` : ''}</div></div>
     <div class="awards">${awardsHTML()}</div>
     <div class="ev-btns">
       <button class="btn light wide" id="ev-cards">📝 Alle Karten ansehen</button>
       ${st.hostId === me ? '<button class="btn green wide" id="ev-again">🔁 Nochmal spielen</button>' : '<div class="wait-note" style="margin:4px 0">Der Host kann eine neue Runde starten.</div>'}
       <button class="btn ghost wide" style="color:#fff3df;box-shadow:inset 0 0 0 2px #fff3df" id="ev-replay">Abrechnung wiederholen</button>
     </div>`;
-  document.getElementById('ev-skip').remove();
+  const sk = document.getElementById('ev-skip');
+  if (sk) sk.remove();
   document.getElementById('ev-cards').onclick = () => {
     ov.remove(); evalRunning = false;
     let all = '';

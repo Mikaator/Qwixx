@@ -547,3 +547,78 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px 
   .qr-big { width: min(62vh, 300px); height: min(62vh, 300px); }
   .qr-big-code { font-size: 32px; margin-top: 4px; }
 }
+
+/* ---------- Avatare ---------- */
+.avt { display: inline-grid; place-items: center; flex: 0 0 auto; border-radius: 50%; color: #fff; font-weight: 800; overflow: hidden; box-shadow: inset 0 -3px 0 rgba(0,0,0,.22); line-height: 1; vertical-align: middle; }
+.avt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avt.photo { box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
+.avt .emo { font-size: 1.15em; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
+.avt.xs { width: 24px; height: 24px; font-size: 13px; margin-right: 6px; }
+.avt.sm { width: 32px; height: 32px; font-size: 17px; }
+.avt.md { width: 40px; height: 40px; font-size: 21px; }
+.avt.lg { width: 64px; height: 64px; font-size: 32px; }
+.avt.xl { width: 112px; height: 112px; font-size: 54px; }
+.seat .av { width: auto; height: auto; box-shadow: none; background: none; margin-right: 8px; }
+.mini .top { display: flex; align-items: center; }
+.av-btn { position: relative; border: none; background: none; padding: 0; cursor: pointer; }
+.av-btn .pen { position: absolute; right: -4px; bottom: -2px; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 13px; display: grid; place-items: center; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+.av-btn.small .pen { width: 18px; height: 18px; font-size: 10px; right: -5px; bottom: -3px; }
+.name-row { display: grid; grid-template-columns: auto 1fr; grid-gap: 14px; align-items: end; }
+.name-row .av-btn { margin-bottom: 14px; }
+.plist li { grid-template-columns: 44px 1fr auto; }
+
+.av-editor { max-width: 440px !important; text-align: center; }
+.av-preview { display: grid; place-items: center; min-height: 120px; margin: 4px 0 12px; }
+.av-tabs { margin-bottom: 12px; }
+.emo-grid { display: grid; grid-template-columns: repeat(6, 1fr); grid-gap: 6px; }
+.emo-grid button { border: none; background: #fbfaf6; border-radius: 10px; font-size: 26px; height: 46px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.emo-grid button.on { box-shadow: inset 0 0 0 3px var(--pen); background: #fff; }
+.av-colors { display: flex; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+.av-colors .sw { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #fff; margin: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.av-colors .sw.on { box-shadow: 0 0 0 3px var(--pen); }
+.av-note { font-family: var(--hand); font-size: 21px; color: var(--pen); margin: 6px 0 10px; }
+.crop-wrap { position: relative; width: 240px; height: 240px; margin: 0 auto 10px; border-radius: 12px; overflow: hidden; touch-action: none; }
+.crop-wrap canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.crop-ring { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; border-radius: 50%; box-shadow: 0 0 0 200px rgba(20,10,3,.55); }
+#zoom { width: 240px; accent-color: var(--pen); }
+.file-btn { position: relative; overflow: hidden; display: block; text-align: center; }
+.file-btn input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* ---------- Abrechnung v2: verdeckter Gesamtstand + Finale ---------- */
+.lane { grid-template-columns: 34px 44px 1fr 66px; }
+.lane .lav { display: grid; place-items: center; }
+.lane .du { font-size: 20px; opacity: .7; }
+.lane .bar { display: block; }
+.lane .fill { height: 100%; width: 0; border-radius: 6px; transition: width 1s cubic-bezier(.3,.8,.3,1), background .3s; }
+.lane .tot.q { color: rgba(255,243,223,.35); animation: qpulse 1.2s ease-in-out infinite; }
+@keyframes qpulse { 50% { color: rgba(255,243,223,.7); } }
+.lane.rowbest { box-shadow: 0 0 0 2px rgba(255,255,255,.5); background: rgba(255,255,255,.1); }
+#eval.reveal .lane .bar { opacity: 0; transition: opacity .5s; }
+.lane.out { opacity: .5; }
+.lane.final { background: rgba(245,197,66,.12); box-shadow: 0 0 0 2px rgba(245,197,66,.6); }
+.lane.final .tot { color: #fff; font-size: 46px; }
+.lane.stopped { opacity: .6; box-shadow: none; }
+.lane.win { opacity: 1; }
+.winner .w-av { display: flex; justify-content: center; margin-bottom: 10px; }
+.winner .w-av .avt { margin: 0 6px; box-shadow: 0 0 0 4px var(--gold), 0 0 40px rgba(245,197,66,.5); animation: stagein .7s cubic-bezier(.2,1.4,.4,1); }
+@media (orientation: landscape) and (max-height: 540px) { .lane { grid-template-columns: 30px 40px 1fr 60px; } .winner .avt.xl { width: 80px; height: 80px; font-size: 40px; } }
+.av-tabs { grid-template-columns: repeat(3, 1fr); }
+@media (orientation: landscape) and (max-height: 540px) {
+  .av-editor { max-width: 640px !important; }
+  .av-preview { min-height: 0; margin: 0 0 6px; } .av-preview .avt.xl { width: 72px; height: 72px; font-size: 36px; }
+  .crop-wrap { width: 170px; height: 170px; } #zoom { width: 170px; }
+  .emo-grid { grid-template-columns: repeat(9, 1fr); } .emo-grid button { height: 40px; font-size: 22px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .av-editor { display: grid; grid-template-columns: 210px 1fr; grid-column-gap: 18px; grid-template-areas: "t t" "p b" "tabs b" "c b" "btn btn"; align-items: start; }
+  .av-editor .panel-title { grid-area: t; margin-bottom: 4px; }
+  .av-editor #av-prev { grid-area: p; } .av-editor .av-tabs { grid-area: tabs; }
+  .av-editor #av-body { grid-area: b; } .av-editor #av-colors { grid-area: c; margin-top: 4px; }
+  .av-editor .av-colors .sw { width: 26px; height: 26px; margin: 3px; }
+  .av-editor > .row-btns { grid-area: btn; margin-top: 8px !important; }
+  .av-editor .emo-grid { grid-template-columns: repeat(6, 1fr); } .av-editor .emo-grid button { height: 34px; font-size: 20px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .av-editor .crop-wrap { width: 140px; height: 140px; margin-bottom: 4px; } .av-editor #zoom { width: 140px; }
+  .av-editor #av-body .av-note { display: none; } .av-editor .file-btn { padding: 8px; font-size: 17px; }
+}

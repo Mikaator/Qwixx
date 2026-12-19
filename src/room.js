@@ -43,11 +43,36 @@ export function newRoomState(code) {
   };
 }
 
+export var AVATAR_COLORS = 8;
+var PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/;
+export var MAX_PHOTO_CHARS = 70000;
+
 export class Room {
-  constructor(state, rng) {
+  constructor(state, rng, photos) {
     this.s = state;
     this.rng = rng || Math.random;
     this.connected = {}; // pid -> true (nicht gespeichert, wird vom Wrapper gepflegt)
+    this.photos = photos || {}; // pid -> Daten-URL (wird getrennt gespeichert, damit der Spielstand klein bleibt)
+  }
+
+  // Avatar setzen: { k: 'letter' | 'emoji' | 'photo', c: Farbindex, e: Emoji, img: Daten-URL }
+  // gibt true zurück, wenn sich das Foto geändert hat
+  setAvatar(p, a) {
+    a = a || {};
+    var k = a.k === 'emoji' || a.k === 'photo' ? a.k : 'letter';
+    var c = Math.max(0, Math.min(AVATAR_COLORS - 1, a.c | 0));
+    var e = typeof a.e === 'string' ? a.e.replace(/[<>&"'\u0000-\u001f]/g, '').slice(0, 8) : '';
+    if (k === 'emoji' && !e) k = 'letter';
+    var hadPhoto = !!this.photos[p.id];
+    if (k === 'photo') {
+      if (typeof a.img === 'string' && a.img.length <= MAX_PHOTO_CHARS && PHOTO_RE.test(a.img)) this.photos[p.id] = a.img;
+      else if (!hadPhoto) k = 'letter';
+    } else {
+      delete this.photos[p.id];
+    }
+    p.avatar = { k: k, c: c, e: k === 'emoji' ? e : '' };
+    p.avatarV = (p.avatarV || 0) + 1;
+    return k === 'photo' || hadPhoto;
   }
 
   // ---------- Hilfen ----------
@@ -70,13 +95,14 @@ export class Room {
   }
 
   // ---------- Verbindung ----------
-  join(name, token) {
+  join(name, token, avatar) {
     var s = this.s;
     if (token) {
       for (var i = 0; i < s.players.length; i++) {
         if (s.players[i].token === token) {
           if (name && s.phase === 'lobby') s.players[i].name = cleanName(name);
-          return { pid: s.players[i].id, token: token };
+          var ch = avatar ? this.setAvatar(s.players[i], avatar) : false;
+          return { pid: s.players[i].id, token: token, photoChanged: ch };
         }
       }
     }
@@ -85,9 +111,11 @@ export class Room {
     var nm = cleanName(name);
     if (!nm) return { error: 'Bitte gib einen Namen ein.' };
     var p = { id: rid(8), token: rid(24), name: nm, sheet: emptySheet(), whiteDone: false, markedThisTurn: false, undo: [] };
+    if (!avatar) avatar = { k: 'letter', c: s.players.length % AVATAR_COLORS };
+    var changed = this.setAvatar(p, avatar);
     s.players.push(p);
     if (!s.hostId) s.hostId = p.id;
-    return { pid: p.id, token: p.token };
+    return { pid: p.id, token: p.token, photoChanged: changed };
   }
 
   setConnected(pid, on) {
@@ -207,6 +235,9 @@ export class Room {
         this.endGame(s.endReady ? 'ready' : 'manual');
         return {};
 
+      case 'avatar':
+        return { photoChanged: this.setAvatar(me, msg.avatar), pid: pid };
+
       case 'ping':
         return {};
 
@@ -219,6 +250,7 @@ export class Room {
     var s = this.s;
     s.players = s.players.filter(function (p) { return p.id !== pid; });
     delete this.connected[pid];
+    delete this.photos[pid];
     if (s.hostId === pid) { s.hostId = null; this.ensureHost(); }
   }
 
@@ -263,6 +295,7 @@ export class Room {
     // Spieler ohne Verbindung fliegen beim Zurück-in-die-Lobby raus
     var self = this;
     s.players = s.players.filter(function (p) { return self.connected[p.id]; });
+    for (var pid in this.photos) if (!this.player(pid)) delete this.photos[pid];
     this.ensureHost();
   }
 
@@ -468,6 +501,8 @@ export class Room {
         return {
           id: p.id,
           name: p.name,
+          avatar: p.avatar || { k: 'letter', c: 0, e: '' },
+          avatarV: p.avatarV || 0,
           connected: !!self.connected[p.id],
           sheet: p.sheet,
           whiteDone: p.whiteDone,

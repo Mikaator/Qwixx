@@ -131,3 +131,16 @@ console.log('ALL OK');
   assert.equal(r.s.players.length, 3);
   console.log('offline/host ok');
 }
+// --- Auswertung abbrechen (Karten-Lobby) ---
+{
+  const r = mk('card', [1]); const a = r.join('A'), b = r.join('B');
+  r.setConnected(a.pid, true); r.setConnected(b.pid, true); r.handle(a.pid, { t: 'start' });
+  r.handle(a.pid, { t: 'cmark', color: 'red', idx: 2 });
+  r.handle(a.pid, { t: 'finish' }); assert.equal(r.s.phase, 'ended');
+  assert.ok(r.handle(b.pid, { t: 'unfinish' }).error);
+  assert.deepEqual(r.handle(a.pid, { t: 'unfinish' }), {});
+  assert.equal(r.s.phase, 'play'); assert.equal(r.s.results, null);
+  assert.equal(r.player(a.pid).sheet.rows.red[2], true);
+  assert.deepEqual(r.handle(b.pid, { t: 'cmark', color: 'red', idx: 3 }), {});
+  console.log('unfinish ok');
+}

@@ -275,6 +275,17 @@ export class Room {
         return {};
       case 'cundo':
         return this.cardUndo(me);
+      case 'unfinish':
+        // Host bricht die Auswertung ab (nur Karten-Lobby, dort wird von Hand ausgewertet)
+        if (!isHost) return { error: 'Nur der Host kann die Auswertung abbrechen.' };
+        if (s.phase !== 'ended' || s.mode !== 'card') return { error: 'Gerade nicht möglich.' };
+        s.phase = 'play';
+        s.results = null;
+        s.endReason = null;
+        this.log('info', me.name + ' hat die Auswertung abgebrochen – weiter geht\'s!');
+        this.checkEndReady();
+        return {};
+
       case 'finish':
         if (!isHost) return { error: 'Nur der Host kann die Auswertung starten.' };
         if (s.phase !== 'play' && s.phase !== 'roll' && s.phase !== 'white' && s.phase !== 'color') return { error: 'Gerade nicht möglich.' };

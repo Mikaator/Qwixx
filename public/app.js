@@ -212,9 +212,8 @@ function onState(ns) {
     setTimeout(() => runEval(), first ? 200 : 1300);
   }
   if (st.phase !== 'ended') {
-    const ev = document.getElementById('eval');
-    if (ev) ev.remove();
-    evalRunning = false;
+    if (document.getElementById('eval') || evalRunning) abortEval();
+    if (old && old.phase === 'ended' && old.gameNo === st.gameNo) evalShownFor = -1; // bei erneutem Auswerten wieder abspielen
   }
 }
 
@@ -638,10 +637,8 @@ function renderGame() {
     const pen = e.target.closest('[data-pen]');
     if (pen) { send({ t: 'cpenalty' }); }
   });
-  app.querySelectorAll('[data-view]').forEach((el) => el.onclick = () => {
-    const p = playerById(el.getAttribute('data-view'));
-    openModal(sheetHTML(p, { owner: '', showScore: ended }), p.name);
-  });
+  app.querySelectorAll('[data-view]').forEach((el) => el.onclick = () => openSheetView(el.getAttribute('data-view')));
+  refreshSheetView(newMarks);
 
   renderBar(mine, legal);
 }
@@ -679,7 +676,7 @@ function renderBar(mine, legal) {
   let h = '';
   const msg = (t) => `<div class="msg">${t}</div>`;
   if (st.phase === 'ended') {
-    h = `<button class="btn gold" id="b-eval">🏆 Auswertung</button>` + (isHost ? `<button class="btn green" id="b-restart">Nochmal</button>` : '');
+    h = `<button class="btn gold" id="b-eval">🏆 Auswertung</button>` + (isHost && st.mode === 'card' ? `<button class="btn light" id="b-unfinish">↩ Weiter</button>` : '') + (isHost ? `<button class="btn green" id="b-restart">Nochmal</button>` : '');
   } else if (st.mode === 'card') {
     h = `<button class="btn light" id="b-undo" title="Rückgängig" ${mine.canUndo ? '' : 'disabled'}>↶</button><button class="btn red" id="b-pen" ${mine.sheet.penalties >= MAX_PENALTIES ? 'disabled' : ''}>+ Fehlwurf</button>` +
       (isHost ? `<button class="btn ${st.endReady ? 'gold' : ''}" id="b-finish">🏁 Ende</button>` : '');
@@ -716,23 +713,76 @@ function renderBar(mine, legal) {
   on('b-undo', () => send({ t: 'cundo' }));
   on('b-pen', () => send({ t: 'cpenalty' }));
   on('b-finish', () => {
-    if (!st.endReady && !confirm('Das Spielende ist noch nicht erreicht. Trotzdem jetzt auswerten?')) return;
-    send({ t: 'finish' });
+    if (st.endReady) confirmBox('Jetzt auswerten?', 'Danach kann niemand mehr ankreuzen. Die Abrechnung startet für alle.', '🏁 Ja, auswerten', () => send({ t: 'finish' }));
+    else confirmBox('Wirklich schon auswerten?', '<b>Das Spielende ist noch nicht erreicht</b> (noch keine zwei Reihen abgeschlossen und niemand hat 4 Fehlwürfe). Danach kann niemand mehr ankreuzen.', 'Trotzdem auswerten', () => send({ t: 'finish' }));
   });
   on('b-eval', () => runEval());
+  on('b-unfinish', askUnfinish);
   on('b-restart', () => send({ t: 'restart' }));
 }
 
-function openModal(inner, title) {
+function openModal(inner, title, onClose) {
   const bg = document.createElement('div');
   bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="paper">${title ? `<div class="panel-title hand" style="font-size:32px;text-transform:none">${esc(title)}</div>` : ''}<div style="padding:18px 4px 4px">${inner}</div><button class="btn wide" style="margin-top:16px">Schließen</button></div>`;
-  bg.onclick = (e) => { if (e.target === bg || e.target.classList.contains('btn')) bg.remove(); };
+  bg.innerHTML = `<div class="paper">${title ? `<div class="panel-title hand modal-title">${title}</div>` : ''}<div class="modal-body" style="padding:18px 4px 4px">${inner}</div><button class="btn wide modal-close" style="margin-top:16px">Schließen</button></div>`;
+  const close = () => { bg.remove(); if (onClose) onClose(); };
+  bg.onclick = (e) => { if (e.target === bg || e.target.classList.contains('modal-close')) close(); };
   document.body.appendChild(bg);
+  return bg;
+}
+
+// Rückfrage im Stil der Seite (statt des grauen Browser-Dialogs)
+function confirmBox(title, text, yesLabel, onYes) {
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="paper confirm"><div class="panel-title">${title}</div><p>${text}</p>
+    <div class="row-btns"><button class="btn light" data-no>Abbrechen</button><button class="btn green" data-yes>${yesLabel}</button></div></div>`;
+  bg.onclick = (e) => {
+    if (e.target === bg || e.target.hasAttribute('data-no')) bg.remove();
+    else if (e.target.hasAttribute('data-yes')) { bg.remove(); onYes(); }
+  };
+  document.body.appendChild(bg);
+}
+
+// Vergrößerte Karte eines Mitspielers – wird bei jedem neuen Spielstand mit aktualisiert
+let viewModal = null;
+function openSheetView(pid) {
+  viewingPid = pid;
+  const p = playerById(pid);
+  if (!p) return;
+  viewModal = openModal(viewSheetHTML(p, null), viewTitle(p), () => { viewingPid = null; viewModal = null; });
+}
+function viewTitle(p) {
+  return pAv(p, 'sm') + ' ' + esc(p.name) + (p.connected ? '' : ' <span class="tag off">offline</span>') + '<span class="live">● live</span>';
+}
+function viewSheetHTML(p, fresh) {
+  return sheetHTML(p, { owner: '', showScore: st.phase === 'ended', newMarks: fresh });
+}
+function refreshSheetView(fresh) {
+  if (!viewModal || !viewingPid) return;
+  const p = playerById(viewingPid);
+  if (!p || !document.body.contains(viewModal)) { viewingPid = null; viewModal = null; return; }
+  const body = viewModal.querySelector('.modal-body');
+  const keepScroll = viewModal.querySelector('.paper').scrollTop;
+  body.innerHTML = viewSheetHTML(p, fresh);
+  viewModal.querySelector('.modal-title').innerHTML = viewTitle(p);
+  viewModal.querySelector('.paper').scrollTop = keepScroll;
 }
 
 // ---------------- Die Abrechnung ----------------
 let skipEval = false;
+let evalGen = 0, beatTimer = null;
+
+function abortEval() {
+  evalGen++;
+  clearInterval(beatTimer);
+  const ev = document.getElementById('eval');
+  if (ev) ev.remove();
+  evalRunning = false;
+}
+function askUnfinish() {
+  confirmBox('Auswertung abbrechen?', 'Alle kommen zurück zu ihren Karten und können weiter ankreuzen. Die Kreuze bleiben erhalten.', '↩ Ja, weiterspielen', () => send({ t: 'unfinish' }));
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, skipEval ? 0 : ms));
 
 function countUp(el, from, to, ms) {
@@ -756,6 +806,10 @@ async function runEval() {
   if (!st || !st.results || evalRunning) return;
   evalRunning = true;
   skipEval = false;
+  const gen = ++evalGen;
+  const alive = () => gen === evalGen;
+  // nach einem Abbruch bleibt die Animation einfach stehen
+  const wait = (ms) => alive() ? new Promise((r) => setTimeout(r, skipEval ? 0 : ms)) : new Promise(() => {});
   const res = st.results;                       // nach Punkten sortiert (bester zuerst)
   const byId = {};
   res.forEach((r) => byId[r.id] = r);
@@ -763,7 +817,7 @@ async function runEval() {
 
   const ov = document.createElement('div');
   ov.id = 'eval';
-  ov.innerHTML = `<canvas></canvas><button class="btn small light skip" id="ev-skip">Überspringen ⏭</button><div class="inner">
+  ov.innerHTML = `<canvas></canvas><button class="btn small light skip" id="ev-skip">Überspringen ⏭</button>${st.hostId === me && st.mode === 'card' ? '<button class="btn small ev-abort" id="ev-abort">✕ Auswertung abbrechen</button>' : ''}<div class="inner">
     <div class="ev-title">Die Abrechnung</div><div class="ev-sub">${esc(st.endReason || '')}</div>
     <div class="ev-stage" id="ev-stage"></div><div class="ev-note" id="ev-note"></div>
     <div class="lanes" id="lanes">${order.map((p) => `
@@ -777,8 +831,10 @@ async function runEval() {
   document.body.appendChild(ov);
   const canvas = ov.querySelector('canvas');
   document.getElementById('ev-skip').onclick = () => { skipEval = true; };
+  const ab = document.getElementById('ev-abort');
+  if (ab) ab.onclick = askUnfinish;
   const stage = document.getElementById('ev-stage');
-  const note = (html) => { const n = document.getElementById('ev-note'); n.innerHTML = html || ''; n.classList.remove('in'); void n.offsetWidth; if (html) n.classList.add('in'); };
+  const note = (html) => { const n = document.getElementById('ev-note'); if (!n) return; n.innerHTML = html || ''; n.classList.remove('in'); void n.offsetWidth; if (html) n.classList.add('in'); };
   const lanes = {};
   ov.querySelectorAll('.lane').forEach((el) => lanes[el.getAttribute('data-id')] = el);
   const laneH = () => lanes[order[0].id].offsetHeight + 10;
@@ -794,7 +850,7 @@ async function runEval() {
   };
   const fill = (id, pct, bgc) => { const f = lanes[id].querySelector('.fill'); f.style.background = bgc; f.style.width = pct + '%'; };
 
-  await sleep(900);
+  await wait(900);
 
   // 1) Reihe für Reihe – nur die Punkte dieser Reihe, der Gesamtstand bleibt verdeckt
   const colBg = { red: '#d42a3c', yellow: '#f3c22b', green: '#1e9a4c', blue: '#3f63d6' };
@@ -802,7 +858,7 @@ async function runEval() {
     setStage(COLOR_NAMES[c], colBg[c], c === 'yellow' ? '#3a2c00' : '#fff');
     order.forEach((p) => fill(p.id, 0, colBg[c]));
     note('');
-    await sleep(900);
+    await wait(900);
     let max = 1, best = [];
     res.forEach((r) => { const v = r.score.rows[c].points; if (v > max) { max = v; best = [r.id]; } else if (v === max) best.push(r.id); });
     order.forEach((p) => {
@@ -812,12 +868,12 @@ async function runEval() {
       lanes[p.id].classList.toggle('rowbest', r.points > 0 && best.indexOf(p.id) >= 0);
     });
     if (!skipEval) for (let i = 0; i < 8; i++) setTimeout(() => sfx.tick(i), i * 150);
-    await sleep(1500);
+    await wait(1500);
     if (max > 1 || res.some((r) => r.score.rows[c].points > 0)) {
       const names = best.map((id) => esc(byId[id].name)).join(' & ');
       note(`★ ${COLOR_NAMES[c]} geht an <b>${names}</b> (${max} Punkte)`);
     } else note(`In ${COLOR_NAMES[c]} hat niemand gepunktet.`);
-    await sleep(1700);
+    await wait(1700);
     order.forEach((p) => lanes[p.id].classList.remove('rowbest'));
   }
 
@@ -826,7 +882,7 @@ async function runEval() {
   if (maxMinus > 0) {
     setStage('Fehlwürfe', '#3a3a3a');
     order.forEach((p) => fill(p.id, 0, 'repeating-linear-gradient(45deg,#7a1220 0 6px,#a81b2c 6px 12px)'));
-    await sleep(500);
+    await wait(500);
     order.forEach((p) => {
       const sc = byId[p.id].score;
       if (!sc.minus) { pop(lanes[p.id], 'sauber ✓', '#8be0aa'); return; }
@@ -836,10 +892,10 @@ async function runEval() {
       pop(lane, '−' + sc.minus, '#ff5c6c');
     });
     if (!skipEval) sfx.penalty();
-    await sleep(1400);
+    await wait(1400);
     const pech = res.filter((r) => r.score.minus === maxMinus).map((r) => esc(r.name)).join(' & ');
     note(`Die meisten Fehlwürfe: <b>${pech}</b> (−${maxMinus})`);
-    await sleep(1800);
+    await wait(1800);
   }
   note('');
 
@@ -849,7 +905,7 @@ async function runEval() {
   setStage('Und jetzt die Gesamtwertung …');
   note('Alle Punkte zusammen. Wer liegt vorne?');
   if (!skipEval) sfx.drumroll(2.6);
-  await sleep(3000);
+  await wait(3000);
   note('');
 
   const revealed = [];
@@ -876,29 +932,30 @@ async function runEval() {
       const id = pool[(idx + h) % pool.length];
       lanes[id].classList.add('spot');
       sfx.hop(h);
-      await sleep(70 + Math.pow(h / hops, 3) * 520);
+      await wait(70 + Math.pow(h / hops, 3) * 520);
     }
     pool.forEach((id) => lanes[id].classList.remove('spot'));
     lanes[targetId].classList.add('spot');
-    await sleep(500);
+    await wait(500);
   };
 
   for (let i = others.length - 1; i >= 0; i--) {
     const r = others[i];
     setStage('Platz ' + r.rank + ' geht an …');
-    await sleep(700);
+    await wait(700);
     await spin(r.id);
     lanes[r.id].classList.remove('spot');
     const lane = lanes[r.id];
     const tot = lane.querySelector('.tot');
     tot.classList.remove('q');
     await countUp(tot, 0, r.score.total, 700);
+    if (!alive()) return;
     showRank(r);
     lane.classList.add('out');
     revealed.push(r.id);
     if (!skipEval) sfx.tick(3);
     layout();
-    await sleep(1400);
+    await wait(1400);
   }
 
   // 4) Das Finale: die letzten beiden zählen gleichzeitig hoch – wer zuerst stehen bleibt, hat verloren
@@ -908,8 +965,8 @@ async function runEval() {
     finalists.forEach((r) => { lanes[r.id].classList.add('final'); });
     note(finalists.map((r) => '<b>' + esc(r.name) + '</b>').join(' gegen ') + '. Beide zählen gleichzeitig hoch. Wer zuerst stehen bleibt, ist Zweiter.');
     let beat = null;
-    if (!skipEval) { sfx.heart(); beat = setInterval(sfx.heart, 800); }
-    await sleep(3200);
+    if (!skipEval) { sfx.heart(); beat = setInterval(sfx.heart, 800); beatTimer = beat; }
+    await wait(3200);
     finalists.forEach((r) => lanes[r.id].querySelector('.tot').classList.remove('q'));
     const W = Math.max.apply(null, finalists.map((r) => r.score.total));
     const start = Math.min(0, Math.min.apply(null, finalists.map((r) => r.score.total)));
@@ -919,6 +976,7 @@ async function runEval() {
       const t0 = performance.now();
       let lastV = null;
       function frame(now) {
+        if (!alive()) return;
         const k = skipEval ? 1 : Math.min(1, (now - t0) / dur);
         const f = 1 - Math.pow(1 - k, 3);           // wird zum Ende hin deutlich langsamer
         const v = Math.round(start + (W - start) * f);
@@ -943,13 +1001,14 @@ async function runEval() {
     });
     clearInterval(beat);
     note('');
-    await sleep(skipEval ? 0 : 900);
+    await wait(skipEval ? 0 : 900);
     finalists.forEach((r) => { lanes[r.id].classList.remove('final'); if (r.rank !== 1) { lanes[r.id].classList.add('out'); revealed.push(r.id); } });
   } else {
     const r = res[0];
     const tot = lanes[r.id].querySelector('.tot');
     tot.classList.remove('q');
     await countUp(tot, 0, r.score.total, 1200);
+    if (!alive()) return;
   }
   winners.forEach((w) => { showRank(w); if (revealed.indexOf(w.id) < 0) revealed.push(w.id); });
   layout();
@@ -957,6 +1016,7 @@ async function runEval() {
   // 5) Sieger
   winners.forEach((w) => { lanes[w.id].classList.add('win'); const cr = document.createElement('div'); cr.className = 'crown'; cr.textContent = '👑'; lanes[w.id].appendChild(cr); });
   stage.innerHTML = '';
+  if (!alive()) return;
   sfx.cymbal(); setTimeout(sfx.fanfare, 150);
   confetti(canvas, 6);
   const fin = document.getElementById('ev-final');

@@ -634,3 +634,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px 
 .lane.spot { background: rgba(255,240,200,.28); box-shadow: 0 0 0 2px #fff3df, 0 0 34px rgba(255,230,170,.45); opacity: 1; }
 .lane.spot .tot { color: #fff; }
 @media (orientation: landscape) and (max-height: 540px) { .ev-note { font-size: 16px; margin: -6px 0 6px; min-height: 22px; } }
+
+/* ---------- Rückfrage, Live-Ansicht, Abbrechen ---------- */
+.paper.confirm { max-width: 420px !important; }
+.paper.confirm p { font-size: 19px; line-height: 1.35; margin: 4px 0 18px; }
+.modal-title { font-size: 32px; display: flex; align-items: center; flex-wrap: wrap; }
+.modal-title .avt { margin-right: 8px; }
+.modal-title .tag { font-size: 14px; }
+.modal-title .live { margin-left: auto; font-family: var(--cond); font-size: 15px; font-weight: 700; color: var(--green); animation: blink 1s infinite alternate; }
+.ev-abort { position: fixed; left: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 5; background: rgba(122,18,32,.92); }
+.modal-bg { z-index: 95; }

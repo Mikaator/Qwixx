@@ -103,3 +103,31 @@ function mk(mode, rolls) {
 }
 assert.equal(pointsFor(12),78);
 console.log('ALL OK');
+// --- Host bleibt Host bei kurzer Abwesenheit, offline-Zug wird übersprungen ---
+{
+  const { HOST_GRACE_MS, SKIP_MS } = await import('../src/room.js');
+  const r = mk('dice', [1]); const a = r.join('A'), b = r.join('B'), c = r.join('C');
+  [a, b, c].forEach((p) => r.setConnected(p.pid, true));
+  const t0 = Date.now();
+  r.setConnected(a.pid, false, t0);
+  r.tick(t0 + 30000); assert.equal(r.s.hostId, a.pid);           // kurz weg: bleibt Host
+  r.setConnected(a.pid, true, t0 + 40000); r.tick(t0 + HOST_GRACE_MS + 50000); assert.equal(r.s.hostId, a.pid);
+  r.setConnected(a.pid, false, t0 + 50000);
+  r.tick(t0 + 50000 + HOST_GRACE_MS + 1); assert.equal(r.s.hostId, b.pid); // lange weg: Host wechselt
+  // Spiel: A offline und dran -> nach SKIP_MS übersprungen, ohne Fehlwurf
+  r.handle(b.pid, { t: 'start' });
+  r.s.activeIdx = 0; r.s.phaseSince = Date.now(); r.player(a.pid).offSince = Date.now();
+  const tA = Date.now();
+  r.tick(tA + 1000); assert.equal(r.active().id, a.pid);
+  r.tick(tA + SKIP_MS + 10); assert.equal(r.active().id, b.pid);
+  assert.equal(r.player(a.pid).sheet.penalties, 0);
+  // A kommt zurück und spielt weiter
+  r.setConnected(a.pid, true);
+  r.handle(b.pid, { t: 'roll' });
+  assert.equal(r.player(a.pid).whiteDone, false);
+  // nach Spielende zurück in die Lobby: niemand fliegt raus, auch offline nicht
+  r.setConnected(c.pid, false);
+  r.endGame('locks'); r.handle(b.pid, { t: 'restart' });
+  assert.equal(r.s.players.length, 3);
+  console.log('offline/host ok');
+}

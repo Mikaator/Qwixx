@@ -7,6 +7,8 @@ import {
 
 export var MAX_PLAYERS = 6;
 export var LOCK_GRACE_MS = 20000;
+export var HOST_GRACE_MS = 120000;   // so lange bleibt ein Host Host, auch wenn er offline ist
+export var SKIP_MS = 25000;          // so lange wartet die Spiel-Lobby auf einen offline-Spieler, der dran ist
 
 function rid(n) {
   var s = '';
@@ -118,26 +120,70 @@ export class Room {
     return { pid: p.id, token: p.token, photoChanged: changed };
   }
 
-  setConnected(pid, on) {
-    if (on) this.connected[pid] = true;
-    else delete this.connected[pid];
+  setConnected(pid, on, now) {
+    now = now || Date.now();
+    var p = this.player(pid);
+    if (on) { this.connected[pid] = true; if (p) p.offSince = 0; }
+    else { delete this.connected[pid]; if (p) p.offSince = now; }
     if (!on && this.s.phase === 'white') {
-      var p = this.player(pid);
       if (p && !p.whiteDone) {
         p.whiteDone = true;
         this.maybeResolveWhite();
       }
     }
-    if (!on && this.s.phase === 'lobby') this.ensureHost();
   }
 
-  ensureHost() {
+  anyoneOnline() {
+    for (var k in this.connected) if (this.connected[k]) return true;
+    return false;
+  }
+
+  // Host wechselt nur, wenn er länger als HOST_GRACE_MS weg ist und jemand anderes online ist
+  ensureHost(now) {
     var s = this.s;
-    if (this.player(s.hostId) && (this.connected[s.hostId] || s.phase !== 'lobby')) return;
+    now = now || Date.now();
+    var h = this.player(s.hostId);
+    if (h && (this.connected[h.id] || now - (h.offSince || 0) < HOST_GRACE_MS)) return false;
     for (var i = 0; i < s.players.length; i++) {
-      if (this.connected[s.players[i].id]) { s.hostId = s.players[i].id; return; }
+      if (this.connected[s.players[i].id] && s.players[i].id !== s.hostId) {
+        s.hostId = s.players[i].id;
+        this.log('info', s.players[i].name + ' ist jetzt Host.');
+        return true;
+      }
     }
-    if (!this.player(s.hostId)) s.hostId = s.players.length ? s.players[0].id : null;
+    if (!h) { s.hostId = s.players.length ? s.players[0].id : null; return true; }
+    return false;
+  }
+
+  // Zeitgesteuerte Dinge: Host-Wechsel, Zug eines offline-Spielers überspringen. true = Zustand geändert
+  tick(now) {
+    var s = this.s;
+    now = now || Date.now();
+    var changed = this.ensureHost(now);
+    var guard = 0;
+    while ((s.phase === 'roll' || s.phase === 'color') && guard++ < 10 && this.anyoneOnline()) {
+      var act = this.active();
+      if (!act || this.connected[act.id]) break;
+      var since = Math.max(act.offSince || 0, s.phaseSince || 0);
+      if (now - since < SKIP_MS) break;
+      this.log('info', act.name + ' ist offline – Zug übersprungen.');
+      this.finishTurn(true);
+      s.phaseSince = now;
+      changed = true;
+    }
+    return changed;
+  }
+
+  // Wann muss tick() spätestens wieder laufen?
+  nextDeadline() {
+    var s = this.s, t = Infinity;
+    var h = this.player(s.hostId);
+    if (h && !this.connected[h.id] && this.anyoneOnline()) t = Math.min(t, (h.offSince || 0) + HOST_GRACE_MS);
+    if ((s.phase === 'roll' || s.phase === 'color') && this.anyoneOnline()) {
+      var act = this.active();
+      if (act && !this.connected[act.id]) t = Math.min(t, Math.max(act.offSince || 0, s.phaseSince || 0) + SKIP_MS);
+    }
+    return t === Infinity ? null : t;
   }
 
   // ---------- Nachrichten ----------
@@ -251,7 +297,7 @@ export class Room {
     s.players = s.players.filter(function (p) { return p.id !== pid; });
     delete this.connected[pid];
     delete this.photos[pid];
-    if (s.hostId === pid) { s.hostId = null; this.ensureHost(); }
+    if (s.hostId === pid) { s.hostId = null; this.ensureHost(Date.now()); }
   }
 
   startGame() {
@@ -278,6 +324,7 @@ export class Room {
       this.log('info', 'Los geht\'s! Würfelt am Tisch – kreuzt hier an. ' + this.active().name + ' fängt an.');
     } else {
       s.phase = 'roll';
+      s.phaseSince = Date.now();
       this.log('info', 'Das Spiel beginnt! ' + this.active().name + ' würfelt zuerst.');
     }
   }
@@ -292,11 +339,8 @@ export class Room {
     s.lockInfo = {};
     s.endReady = false;
     for (var i = 0; i < s.players.length; i++) { s.players[i].sheet = emptySheet(); s.players[i].undo = []; }
-    // Spieler ohne Verbindung fliegen beim Zurück-in-die-Lobby raus
-    var self = this;
-    s.players = s.players.filter(function (p) { return self.connected[p.id]; });
+    // Wer gerade offline ist, bleibt dabei und kann jederzeit zurückkommen
     for (var pid in this.photos) if (!this.player(pid)) delete this.photos[pid];
-    this.ensureHost();
   }
 
   roll() {
@@ -433,6 +477,7 @@ export class Room {
     if (lockedCount(s.locked) >= LOCKS_TO_END) return this.endGame('locks');
 
     s.phase = 'color';
+    s.phaseSince = Date.now();
     var act = this.active();
     if (!this.connected[act.id]) return; // Host kann überspringen
     if (colorOptions(act.sheet, s.dice, s.locked).length === 0) {
@@ -452,6 +497,7 @@ export class Room {
     s.activeIdx = (s.activeIdx + 1) % s.players.length;
     s.turn++;
     s.phase = 'roll';
+    s.phaseSince = Date.now();
   }
 
   endGame(reason, who) {
@@ -493,6 +539,8 @@ export class Room {
       log: s.log.slice(-15),
       endReason: s.endReason,
       results: s.results,
+      phaseSince: s.phaseSince || 0,
+      now: Date.now(),
       gameNo: s.gameNo,
       mode: s.mode,
       endReady: s.endReady,
@@ -504,6 +552,7 @@ export class Room {
           avatar: p.avatar || { k: 'letter', c: 0, e: '' },
           avatarV: p.avatarV || 0,
           connected: !!self.connected[p.id],
+          offSince: self.connected[p.id] ? 0 : (p.offSince || 0),
           sheet: p.sheet,
           whiteDone: p.whiteDone,
           markedThisTurn: p.markedThisTurn,

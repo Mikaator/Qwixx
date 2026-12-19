@@ -622,3 +622,15 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px 
   .av-editor .crop-wrap { width: 140px; height: 140px; margin-bottom: 4px; } .av-editor #zoom { width: 140px; }
   .av-editor #av-body .av-note { display: none; } .av-editor .file-btn { padding: 8px; font-size: 17px; }
 }
+
+/* ---------- Verbindungsleiste ---------- */
+#netbar { position: fixed; left: 50%; top: 0; z-index: 90; transform: translate(-50%, -110%); background: #7a1220; color: #fff; font-weight: 700; font-size: 16px; padding: 7px 14px calc(7px); border-radius: 0 0 10px 10px; box-shadow: 0 4px 12px rgba(0,0,0,.35); transition: transform .3s; white-space: nowrap; padding-top: calc(7px + env(safe-area-inset-top)); }
+#netbar.show { transform: translate(-50%, 0); }
+.seat .ss.off { color: #ffb3b3; opacity: .9; }
+.ev-note { text-align: center; min-height: 30px; font-size: 19px; color: #e8c99a; margin: -4px 0 14px; opacity: 0; }
+.ev-note.in { opacity: 1; transition: opacity .5s; }
+.ev-note b { color: #fff; font-family: var(--hand); font-size: 25px; }
+.lane .fill { transition: width 1.4s cubic-bezier(.3,.8,.3,1), background .3s; }
+.lane.spot { background: rgba(255,240,200,.28); box-shadow: 0 0 0 2px #fff3df, 0 0 34px rgba(255,230,170,.45); opacity: 1; }
+.lane.spot .tot { color: #fff; }
+@media (orientation: landscape) and (max-height: 540px) { .ev-note { font-size: 16px; margin: -6px 0 6px; min-height: 22px; } }

@@ -20,6 +20,7 @@ let intentionalClose = false, retry = 0, pingTimer = null;
 let pendingCreate = null;
 let viewingPid = null;
 let logOpen = false;
+let autoRejoin = false, pongTimer = null;
 let photos = {};              // pid -> Foto (kommt getrennt vom Spielstand)
 
 const AVA = ['#d42a3c', '#c99500', '#1e9a4c', '#283f8f', '#1f2026', '#8b4fb0'];
@@ -75,9 +76,14 @@ function connect(c, createMode) {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.t === 'welcome') {
       me = m.pid;
+      autoRejoin = false;
       ls.set('qwixx:tok:' + code, m.token);
+      ls.set('qwixx:last', JSON.stringify({ code: code, t: Date.now() }));
+      netBar(false);
       pendingCreate = null;
       history.replaceState(null, '', '?code=' + code);
+    } else if (m.t === 'pong') {
+      clearTimeout(pongTimer);
     } else if (m.t === 'photos') {
       if (m.full) photos = {};
       for (const k in m.photos) { if (m.photos[k]) photos[k] = m.photos[k]; else delete photos[k]; }
@@ -93,10 +99,13 @@ function connect(c, createMode) {
     } else if (m.t === 'fatal') {
       intentionalClose = true;
       ls.del('qwixx:tok:' + code);
-      leaveToHome(m.error);
+      ls.del('qwixx:last');
+      leaveToHome(autoRejoin ? null : m.error);
+      autoRejoin = false;
     } else if (m.t === 'left') {
       intentionalClose = true;
       ls.del('qwixx:tok:' + code);
+      ls.del('qwixx:last');
       leaveToHome();
     }
   };
@@ -104,21 +113,46 @@ function connect(c, createMode) {
     clearInterval(pingTimer);
     if (intentionalClose) return;
     retry++;
-    const delay = Math.min(8000, 500 * Math.pow(1.6, retry));
-    if (retry === 2) toast('Verbindung weg – verbinde neu …', 'err');
-    setTimeout(() => { if (!intentionalClose) connect(code, pendingCreate); }, delay);
+    const delay = Math.min(6000, 400 * Math.pow(1.6, retry));
+    if (st) netBar(true);
+    setTimeout(() => { if (!intentionalClose && (!ws || ws.readyState > 1)) connect(code, pendingCreate); }, delay);
   };
 }
 
+function netBar(on) {
+  let el = document.getElementById('netbar');
+  if (!el) { el = document.createElement('div'); el.id = 'netbar'; el.textContent = 'Verbindung weg – verbinde neu …'; document.body.appendChild(el); }
+  el.classList.toggle('show', !!on);
+}
+
+// Handy war gesperrt / App im Hintergrund: sofort prüfen, ob die Verbindung noch lebt
+function ensureConnected() {
+  if (!code || intentionalClose) return;
+  if (!ws || ws.readyState > 1) { retry = 0; connect(code, pendingCreate); return; }
+  if (ws.readyState === 1) {
+    try { ws.send('{"t":"ping"}'); } catch (e) {}
+    clearTimeout(pongTimer);
+    pongTimer = setTimeout(() => {
+      try { ws.onclose = null; ws.close(); } catch (e) {}
+      retry = 0; netBar(true); connect(code, pendingCreate);
+    }, 2500);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ensureConnected(); });
+window.addEventListener('pageshow', ensureConnected);
+window.addEventListener('online', ensureConnected);
+window.addEventListener('focus', ensureConnected);
+
 function send(obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
-  else toast('Keine Verbindung …', 'err');
+  else { toast('Keine Verbindung – verbinde neu …', 'err'); ensureConnected(); }
 }
 
 function leaveToHome(err) {
   intentionalClose = true;
   try { if (ws) ws.close(); } catch (e) {}
-  ws = null; st = null; me = null; prevMarks = null; selected = null;
+  ws = null; st = null; me = null; prevMarks = null; selected = null; code = null;
+  netBar(false);
   history.replaceState(null, '', location.pathname);
   bar.innerHTML = '';
   bar.classList.add('hidden');
@@ -436,7 +470,10 @@ function miniHTML(p) {
 }
 
 function statusOf(p) {
-  if (!p.connected) return ['offline', 'off'];
+  if (!p.connected) {
+    if (st.mode === 'dice' && st.activeId === p.id && (st.phase === 'roll' || st.phase === 'color')) return ['offline – Zug wird übersprungen', 'off'];
+    return ['offline', 'off'];
+  }
   if (st.mode === 'card' || st.phase === 'ended') return null;
   if (st.phase === 'roll') return st.activeId === p.id ? ['würfelt', 'act'] : null;
   if (st.phase === 'white') return p.whiteDone ? [p.markedThisTurn ? 'hat gekreuzt' : 'passt', 'ok'] : ['überlegt', 'wait'];
@@ -728,7 +765,7 @@ async function runEval() {
   ov.id = 'eval';
   ov.innerHTML = `<canvas></canvas><button class="btn small light skip" id="ev-skip">Überspringen ⏭</button><div class="inner">
     <div class="ev-title">Die Abrechnung</div><div class="ev-sub">${esc(st.endReason || '')}</div>
-    <div class="ev-stage" id="ev-stage"></div>
+    <div class="ev-stage" id="ev-stage"></div><div class="ev-note" id="ev-note"></div>
     <div class="lanes" id="lanes">${order.map((p) => `
       <div class="lane" data-id="${p.id}"><div class="rk"></div><div class="lav">${pAv(p, 'md')}</div>
         <div class="who"><div class="n">${esc(p.name)}${p.id === me ? ' <span class="du">(du)</span>' : ''}</div>
@@ -741,6 +778,7 @@ async function runEval() {
   const canvas = ov.querySelector('canvas');
   document.getElementById('ev-skip').onclick = () => { skipEval = true; };
   const stage = document.getElementById('ev-stage');
+  const note = (html) => { const n = document.getElementById('ev-note'); n.innerHTML = html || ''; n.classList.remove('in'); void n.offsetWidth; if (html) n.classList.add('in'); };
   const lanes = {};
   ov.querySelectorAll('.lane').forEach((el) => lanes[el.getAttribute('data-id')] = el);
   const laneH = () => lanes[order[0].id].offsetHeight + 10;
@@ -763,7 +801,8 @@ async function runEval() {
   for (const c of COLORS) {
     setStage(COLOR_NAMES[c], colBg[c], c === 'yellow' ? '#3a2c00' : '#fff');
     order.forEach((p) => fill(p.id, 0, colBg[c]));
-    await sleep(500);
+    note('');
+    await sleep(900);
     let max = 1, best = [];
     res.forEach((r) => { const v = r.score.rows[c].points; if (v > max) { max = v; best = [r.id]; } else if (v === max) best.push(r.id); });
     order.forEach((p) => {
@@ -772,8 +811,13 @@ async function runEval() {
       pop(lanes[p.id], r.points ? '+' + r.points : '0', r.points ? colBg[c] : '#8a7a6a');
       lanes[p.id].classList.toggle('rowbest', r.points > 0 && best.indexOf(p.id) >= 0);
     });
-    if (!skipEval) for (let i = 0; i < 6; i++) setTimeout(() => sfx.tick(i), i * 110);
+    if (!skipEval) for (let i = 0; i < 8; i++) setTimeout(() => sfx.tick(i), i * 150);
     await sleep(1500);
+    if (max > 1 || res.some((r) => r.score.rows[c].points > 0)) {
+      const names = best.map((id) => esc(byId[id].name)).join(' & ');
+      note(`★ ${COLOR_NAMES[c]} geht an <b>${names}</b> (${max} Punkte)`);
+    } else note(`In ${COLOR_NAMES[c]} hat niemand gepunktet.`);
+    await sleep(1700);
     order.forEach((p) => lanes[p.id].classList.remove('rowbest'));
   }
 
@@ -792,15 +836,21 @@ async function runEval() {
       pop(lane, '−' + sc.minus, '#ff5c6c');
     });
     if (!skipEval) sfx.penalty();
-    await sleep(1600);
+    await sleep(1400);
+    const pech = res.filter((r) => r.score.minus === maxMinus).map((r) => esc(r.name)).join(' & ');
+    note(`Die meisten Fehlwürfe: <b>${pech}</b> (−${maxMinus})`);
+    await sleep(1800);
   }
+  note('');
 
   // 3) Gesamtwertung – von hinten aufdecken
   order.forEach((p) => fill(p.id, 0, 'transparent'));
   ov.classList.add('reveal');
   setStage('Und jetzt die Gesamtwertung …');
-  if (!skipEval) sfx.drumroll(1.6);
-  await sleep(1900);
+  note('Alle Punkte zusammen. Wer liegt vorne?');
+  if (!skipEval) sfx.drumroll(2.6);
+  await sleep(3000);
+  note('');
 
   const revealed = [];
   const layout = () => {
@@ -815,11 +865,30 @@ async function runEval() {
 
   const finalists = res.filter((r, i) => i < 2 || r.rank === 1 || (res[1] && r.rank === res[1].rank && r.rank <= 2));
   const others = res.filter((r) => finalists.indexOf(r) < 0);
+  // Lichtkegel springt zwischen den noch verdeckten Spielern hin und her und bleibt langsam stehen
+  const spin = async (targetId) => {
+    const pool = order.map((p) => p.id).filter((id) => revealed.indexOf(id) < 0);
+    if (skipEval || pool.length < 2) return;
+    let idx = Math.floor(Math.random() * pool.length);
+    const hops = 12 + pool.length * 2 + ((pool.indexOf(targetId) - idx - (12 + pool.length * 2)) % pool.length + pool.length) % pool.length;
+    for (let h = 0; h <= hops && !skipEval; h++) {
+      pool.forEach((id) => lanes[id].classList.remove('spot'));
+      const id = pool[(idx + h) % pool.length];
+      lanes[id].classList.add('spot');
+      sfx.hop(h);
+      await sleep(70 + Math.pow(h / hops, 3) * 520);
+    }
+    pool.forEach((id) => lanes[id].classList.remove('spot'));
+    lanes[targetId].classList.add('spot');
+    await sleep(500);
+  };
+
   for (let i = others.length - 1; i >= 0; i--) {
     const r = others[i];
     setStage('Platz ' + r.rank + ' geht an …');
-    if (!skipEval) sfx.drumroll(0.9);
-    await sleep(1100);
+    await sleep(700);
+    await spin(r.id);
+    lanes[r.id].classList.remove('spot');
     const lane = lanes[r.id];
     const tot = lane.querySelector('.tot');
     tot.classList.remove('q');
@@ -829,26 +898,29 @@ async function runEval() {
     revealed.push(r.id);
     if (!skipEval) sfx.tick(3);
     layout();
-    await sleep(900);
+    await sleep(1400);
   }
 
   // 4) Das Finale: die letzten beiden zählen gleichzeitig hoch – wer zuerst stehen bleibt, hat verloren
   const winners = res.filter((r) => r.rank === 1);
   if (finalists.length >= 2) {
     setStage('Das Finale!', '#f5c542', '#1f2026');
-    finalists.forEach((r) => { lanes[r.id].classList.add('final'); lanes[r.id].querySelector('.tot').classList.remove('q'); });
-    if (!skipEval) sfx.drumroll(1.3);
-    await sleep(1400);
+    finalists.forEach((r) => { lanes[r.id].classList.add('final'); });
+    note(finalists.map((r) => '<b>' + esc(r.name) + '</b>').join(' gegen ') + '. Beide zählen gleichzeitig hoch. Wer zuerst stehen bleibt, ist Zweiter.');
+    let beat = null;
+    if (!skipEval) { sfx.heart(); beat = setInterval(sfx.heart, 800); }
+    await sleep(3200);
+    finalists.forEach((r) => lanes[r.id].querySelector('.tot').classList.remove('q'));
     const W = Math.max.apply(null, finalists.map((r) => r.score.total));
     const start = Math.min(0, Math.min.apply(null, finalists.map((r) => r.score.total)));
-    const dur = Math.min(5200, Math.max(2600, (W - start) * 70));
+    const dur = Math.min(8000, Math.max(4500, (W - start) * 120));
     const stopped = {};
     await new Promise((done) => {
       const t0 = performance.now();
       let lastV = null;
       function frame(now) {
         const k = skipEval ? 1 : Math.min(1, (now - t0) / dur);
-        const f = 1 - Math.pow(1 - k, 2.2);         // wird zum Ende hin langsamer
+        const f = 1 - Math.pow(1 - k, 3);           // wird zum Ende hin deutlich langsamer
         const v = Math.round(start + (W - start) * f);
         finalists.forEach((r) => {
           const tot = lanes[r.id].querySelector('.tot');
@@ -869,6 +941,9 @@ async function runEval() {
       }
       requestAnimationFrame(frame);
     });
+    clearInterval(beat);
+    note('');
+    await sleep(skipEval ? 0 : 900);
     finalists.forEach((r) => { lanes[r.id].classList.remove('final'); if (r.rank !== 1) { lanes[r.id].classList.add('out'); revealed.push(r.id); } });
   } else {
     const r = res[0];
@@ -945,6 +1020,11 @@ function awardsHTML() {
 (function boot() {
   const params = new URLSearchParams(location.search);
   const qcode = (params.get('code') || '').toUpperCase().replace(/[^A-Z]/g, '');
+  let last = null;
+  try { last = JSON.parse(ls.get('qwixx:last') || 'null'); } catch (e) {}
   if (qcode.length === 4 && ls.get('qwixx:tok:' + qcode)) connect(qcode, null);
-  else renderHome();
+  else if (!qcode && last && last.code && ls.get('qwixx:tok:' + last.code) && Date.now() - last.t < 12 * 3600 * 1000) {
+    autoRejoin = true;   // Seite neu geöffnet: einfach wieder rein
+    connect(last.code, null);
+  } else renderHome();
 })();

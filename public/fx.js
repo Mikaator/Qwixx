@@ -57,6 +57,8 @@ export var sfx = {
   stage: function () { tone(392, 0.12, 'triangle', 0.15); tone(523, 0.18, 'triangle', 0.15, 0.1); },
   turn: function () { tone(660, 0.1, 'sine', 0.12); tone(880, 0.15, 'sine', 0.12, 0.1); },
   drumroll: function (sec) { var n = Math.floor(sec / 0.045); for (var i = 0; i < n; i++) noise(0.05, 0.12 + 0.25 * (i / n), i * 0.045, 900, 0.7); },
+  heart: function () { tone(70, 0.14, 'sine', 0.55); tone(58, 0.16, 'sine', 0.45, 0.2); },
+  hop: function (i) { tone(700 + (i % 5) * 60, 0.04, 'triangle', 0.07); },
   cymbal: function () { noise(1.4, 0.35, 0, 7000, 0.5); tone(110, 0.4, 'sine', 0.3); },
   fanfare: function () {
     var notes = [523, 659, 784, 1047, 784, 1047];

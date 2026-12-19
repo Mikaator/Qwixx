@@ -47,6 +47,7 @@ server.on('upgrade', (req, sock) => {
     rooms[code] = { room: new Room(st), socks: new Set() };
   }
   const R = rooms[code];
+  if (!R.timer) R.timer = setInterval(() => { if (R.room.tick(Date.now())) { const pl = JSON.stringify({ t: 'state', state: R.room.publicState() }); for (const s of R.socks) if (s.pid) s.send(pl); } }, 1000);
   R.socks.add(ws);
   const sendPhoto = (pid) => { const o = {}; o[pid] = R.room.photos[pid] || null; const pl = JSON.stringify({ t: 'photos', photos: o }); for (const s of R.socks) if (s.pid) s.send(pl); };
   const broadcast = () => { const pl = JSON.stringify({ t: 'state', state: R.room.publicState() }); for (const s of R.socks) if (s.pid) s.send(pl); };

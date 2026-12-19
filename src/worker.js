@@ -94,6 +94,7 @@ export class QwixxRoom extends DurableObject {
       }
       ws.serializeAttachment({ pid: r.pid });
       this.room.setConnected(r.pid, true);
+      this.room.tick(Date.now());
       ws.send(JSON.stringify({ t: 'welcome', pid: r.pid, token: r.token }));
       ws.send(JSON.stringify({ t: 'photos', photos: this.room.photos, full: true }));
       if (r.photoChanged) this.sendPhoto(r.pid);
@@ -103,6 +104,7 @@ export class QwixxRoom extends DurableObject {
 
     if (!att.pid) return;
     if (msg.t === 'ping') { ws.send('{"t":"pong"}'); return; }
+    this.room.tick(Date.now());
     var res = this.room.handle(att.pid, msg);
     if (res.error) {
       ws.send(JSON.stringify({ t: 'error', error: res.error }));
@@ -156,9 +158,11 @@ export class QwixxRoom extends DurableObject {
   }
 
   async commit(photosChanged) {
+    var now = Date.now();
+    this.room.s.lastActivity = now;
     await this.ctx.storage.put('state', this.room.s);
     if (photosChanged) await this.ctx.storage.put('photos', this.room.photos);
-    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+    await this.schedule(now);
     var payload = JSON.stringify({ t: 'state', state: this.room.publicState() });
     var socks = this.ctx.getWebSockets();
     for (var i = 0; i < socks.length; i++) {
@@ -167,7 +171,22 @@ export class QwixxRoom extends DurableObject {
     }
   }
 
+  async schedule(now) {
+    var t = now + IDLE_MS;
+    var d = this.room ? this.room.nextDeadline() : null;
+    if (d) t = Math.min(t, Math.max(d + 200, now + 500));
+    await this.ctx.storage.setAlarm(t);
+  }
+
   async alarm() {
+    if (!this.room) return;
+    var now = Date.now();
+    if (now - (this.room.s.lastActivity || 0) < IDLE_MS) {
+      // Zeitgesteuerte Spielregeln (Host-Wechsel, offline-Zug überspringen)
+      if (this.room.tick(now)) await this.commit(false);
+      else await this.schedule(now);
+      return;
+    }
     var socks = this.ctx.getWebSockets();
     for (var i = 0; i < socks.length; i++) { try { socks[i].close(4010, 'expired'); } catch (e) {} }
     this.room = null;

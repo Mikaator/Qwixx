@@ -43,7 +43,9 @@ npx wrangler deploy
 
 Jeder kann sich auf der Startseite oder in der Lobby (Tippen auf den eigenen Avatar) einen Avatar machen: Anfangsbuchstabe auf einer Farbe, ein Emoji oder ein eigenes Foto zum Zuschneiden. Fotos werden getrennt vom Spielstand gespeichert und nur an die Leute in derselben Lobby geschickt.
 
-Die Abrechnung hält den Gesamtstand verdeckt. Zuerst kommen die Punkte Reihe für Reihe, dann die Fehlwürfe. Danach werden die Plätze von hinten aufgedeckt. Im Finale zählen die letzten beiden gleichzeitig hoch, und wer zuerst stehen bleibt, ist Zweiter.
+**Handy aus? Kein Problem.** Wer die Seite schließt, das Handy sperrt oder kurz kein Netz hat, bleibt in der Lobby und behält seine Karte. Beim nächsten Öffnen der Seite ist man automatisch wieder drin, auch ohne Link. Der Host bleibt 2 Minuten lang Host, auch wenn er offline ist; erst danach übernimmt jemand anderes. In der Spiel-Lobby wird der Zug eines offline-Spielers nach 25 Sekunden ohne Fehlwurf übersprungen, damit die anderen nicht warten müssen.
+
+Die Abrechnung hält den Gesamtstand verdeckt. Zuerst kommen die Punkte Reihe für Reihe, dann die Fehlwürfe. Danach werden die Plätze von hinten aufgedeckt, wobei ein Lichtkegel wie beim Glücksrad über die Spieler springt. Im Finale zählen die letzten beiden gleichzeitig hoch, und wer zuerst stehen bleibt, ist Zweiter.
 
 In der Lobby gibt es einen QR-Code: mit der Handykamera scannen, Namen eingeben, fertig. Antippen zeigt ihn groß.
 

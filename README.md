@@ -1,1 +1,42 @@
-# Qwixx
+# Qwixx online 🎲
+
+Multiplayer-Spielkarte für Qwixx: Lobby mit Code, Live-Karten für alle und eine animierte Endwertung („Die Abrechnung").
+Läuft komplett auf einem **Cloudflare Worker** (Static Assets + Durable Objects für die Lobbys).
+
+## Zwei Lobby-Arten
+- **🎲 Spiel-Lobby**: Alles läuft online. Wer dran ist, würfelt in der App. Aktion 1 (weiße Summe für alle) und Aktion 2 (weiß + Farbe nur für den Würfler) werden geprüft. Fehlwürfe, Abschließen und Spielende passieren automatisch.
+- **📝 Karten-Lobby**: Ihr würfelt mit echten Würfeln am Tisch. Jeder kreuzt auf seiner Online-Karte an. Es gibt einen ↶-Knopf zum Rückgängigmachen, Abschlüsse werden für alle synchronisiert, und der Host startet am Ende die Auswertung.
+
+## Auf Cloudflare bringen (über GitHub)
+1. Neues GitHub-Repo anlegen (z. B. `qwixx`) und **alle Dateien aus diesem Ordner** hochladen. Die Ordnerstruktur muss dabei erhalten bleiben (`src/`, `public/`, `test/`, `wrangler.jsonc`, `package.json`).
+2. Im Cloudflare-Dashboard: **Workers & Pages → Erstellen → Repository importieren**, das Repo auswählen.
+   - Build-Befehl: leer lassen
+   - Deploy-Befehl: `npx wrangler deploy` (Standard)
+3. Nach dem ersten Deploy unter **Einstellungen → Domains & Routen → Benutzerdefinierte Domain** z. B. `qwixx.mikaaaa.com` eintragen.
+4. Jeder Push auf `main` deployt automatisch neu.
+
+Die Durable Objects sind SQLite-basiert und funktionieren deshalb auch im kostenlosen Workers-Plan.
+
+### Alternativ per Terminal
+```bash
+npm install
+npx wrangler login
+npx wrangler deploy
+```
+
+## Lokal testen
+- `npm run dev`: echter Worker lokal (wrangler)
+- `npm run local`: kleiner Node-Testserver ganz ohne Abhängigkeiten, läuft auf http://localhost:8787
+- `npm test`: Regeltests
+
+## Dateien
+| Datei | Inhalt |
+|---|---|
+| `src/worker.js` | Worker + Durable Object `QwixxRoom` (WebSocket pro Lobby, mit Hibernation) |
+| `src/room.js` | Lobby- und Spiellogik (beide Modi) |
+| `public/game.js` | Qwixx-Regeln, die Server und Browser gemeinsam nutzen |
+| `public/app.js` | Oberfläche: Start, Lobby, Karte, Würfel, Abrechnung |
+| `public/fx.js` | Sounds (WebAudio, keine Dateien) + Konfetti |
+| `public/style.css` | Design („Spieleabend am Holztisch"), siehe `DESIGN.md` |
+
+Lobbys ohne Aktivität werden nach 12 Stunden automatisch gelöscht. Pro Lobby sind bis zu 6 Spieler möglich. Wer die Seite neu lädt, landet über den gespeicherten Token wieder auf seiner Karte.

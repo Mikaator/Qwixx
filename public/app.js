@@ -3,6 +3,7 @@ import {
   whiteOptions, colorOptions, lastMarkedIndex, scoreSheet, pointsFor, crossCount
 } from './game.js';
 import { sfx, unlockAudio, confetti, toggleMute, isMuted } from './fx.js';
+import { qrSVG } from './qr.js';
 
 // ---------------- Zustand ----------------
 const app = document.getElementById('app');
@@ -297,6 +298,8 @@ function renderLobby() {
   <div class="paper lobby-code tilt-l">
     <div class="lbl">Lobby-Code</div>
     <div class="code">${esc(st.code)}</div>
+    <button class="qr" id="qr" aria-label="QR-Code groß anzeigen">${qrHTML()}</button>
+    <div class="qr-hint">Mit der Handykamera scannen und direkt beitreten</div>
     <button class="btn small" id="share">🔗 Einladungslink teilen</button>
     ${isHost ? `<div class="mode-switch"><button data-mode="dice" class="${st.mode === 'dice' ? 'on' : ''}">🎲 Spiel-Lobby</button><button data-mode="card" class="${st.mode === 'card' ? 'on' : ''}">📝 Karten-Lobby</button></div>`
       : `<div style="margin-top:12px"><span class="mode-pill pill-${st.mode}">${st.mode === 'card' ? '📝 Karten-Lobby' : '🎲 Spiel-Lobby'}</span></div>`}
@@ -317,6 +320,7 @@ function renderLobby() {
   <div class="gap16"></div>${rulesHTML()}`;
 
   document.getElementById('share').onclick = shareLink;
+  document.getElementById('qr').onclick = () => openModal(`<div class="qr-big">${qrHTML()}</div><div class="qr-big-code">${esc(st.code)}</div><p class="qr-hint">Kamera drauf halten, Link öffnen, Namen eingeben – fertig.</p>`, 'Zum Beitreten scannen');
   document.getElementById('leave').onclick = () => { send({ t: 'leave' }); };
   const sb = document.getElementById('start');
   if (sb) sb.onclick = () => { sfx.click(); send({ t: 'start' }); };
@@ -324,8 +328,15 @@ function renderLobby() {
   app.querySelectorAll('[data-kick]').forEach((b) => b.onclick = () => send({ t: 'kick', pid: b.getAttribute('data-kick') }));
 }
 
+function joinURL() {
+  return location.origin + location.pathname + '?code=' + st.code;
+}
+function qrHTML() {
+  try { return qrSVG(joinURL(), '#1f2026'); } catch (e) { return ''; }
+}
+
 function shareLink() {
-  const url = location.origin + location.pathname + '?code=' + st.code;
+  const url = joinURL();
   if (navigator.share) {
     navigator.share({ title: 'Qwixx online', text: 'Komm in meine Qwixx-Lobby ' + st.code + '!', url: url }).catch(() => {});
   } else if (navigator.clipboard) {

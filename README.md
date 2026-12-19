@@ -37,6 +37,9 @@ npx wrangler deploy
 | `public/game.js` | Qwixx-Regeln, die Server und Browser gemeinsam nutzen |
 | `public/app.js` | Oberfläche: Start, Lobby, Karte, Würfel, Abrechnung |
 | `public/fx.js` | Sounds (WebAudio, keine Dateien) + Konfetti |
+| `public/qr.js` | QR-Code-Generator für den Beitreten-Link (ohne externe Dienste) |
 | `public/style.css` | Design („Spieleabend am Holztisch"), siehe `DESIGN.md` |
+
+In der Lobby gibt es einen QR-Code: mit der Handykamera scannen, Namen eingeben, fertig. Antippen zeigt ihn groß.
 
 Lobbys ohne Aktivität werden nach 12 Stunden automatisch gelöscht. Pro Lobby sind bis zu 6 Spieler möglich. Wer die Seite neu lädt, landet über den gespeicherten Token wieder auf seiner Karte.

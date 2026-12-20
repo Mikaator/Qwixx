@@ -624,8 +624,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px 
 }
 
 /* ---------- Verbindungsleiste ---------- */
-#netbar { position: fixed; left: 50%; top: 0; z-index: 90; transform: translate(-50%, -110%); background: #7a1220; color: #fff; font-weight: 700; font-size: 16px; padding: 7px 14px calc(7px); border-radius: 0 0 10px 10px; box-shadow: 0 4px 12px rgba(0,0,0,.35); transition: transform .3s; white-space: nowrap; padding-top: calc(7px + env(safe-area-inset-top)); }
-#netbar.show { transform: translate(-50%, 0); }
+#netbar { position: fixed; left: 50%; top: 0; z-index: 90; transform: translate(-50%, -110%); visibility: hidden; opacity: 0; transition: transform .3s, opacity .3s, visibility 0s .3s; background: #7a1220; color: #fff; font-weight: 700; font-size: 16px; padding: 7px 14px calc(7px); border-radius: 0 0 10px 10px; box-shadow: 0 4px 12px rgba(0,0,0,.35); white-space: nowrap; padding-top: calc(7px + env(safe-area-inset-top)); }
+#netbar.show { transform: translate(-50%, 0); visibility: visible; opacity: 1; transition: transform .3s, opacity .3s; }
 .seat .ss.off { color: #ffb3b3; opacity: .9; }
 .ev-note { text-align: center; min-height: 30px; font-size: 19px; color: #e8c99a; margin: -4px 0 14px; opacity: 0; }
 .ev-note.in { opacity: 1; transition: opacity .5s; }

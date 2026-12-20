@@ -20,7 +20,7 @@ let intentionalClose = false, retry = 0, pingTimer = null;
 let pendingCreate = null;
 let viewingPid = null;
 let logOpen = false;
-let autoRejoin = false, pongTimer = null;
+let autoRejoin = false, pongTimer = null, lastMsgAt = 0;
 let photos = {};              // pid -> Foto (kommt getrennt vom Spielstand)
 
 const AVA = ['#d42a3c', '#c99500', '#1e9a4c', '#283f8f', '#1f2026', '#8b4fb0'];
@@ -73,6 +73,9 @@ function connect(c, createMode) {
     pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 25000);
   };
   ws.onmessage = (ev) => {
+    lastMsgAt = Date.now();
+    clearTimeout(pongTimer);
+    netBar(false);
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.t === 'welcome') {
       me = m.pid;
@@ -119,10 +122,22 @@ function connect(c, createMode) {
   };
 }
 
+// Rote Leiste nur, wenn die Verbindung wirklich länger weg ist (nicht bei kurzen Aussetzern)
+let netBarTimer = null;
 function netBar(on) {
+  if (on) {
+    if (!netBarTimer) netBarTimer = setTimeout(() => { netBarTimer = null; setNetBar(true); }, 2500);
+    return;
+  }
+  clearTimeout(netBarTimer); netBarTimer = null;
+  setNetBar(false);
+}
+function setNetBar(on) {
   let el = document.getElementById('netbar');
+  if (!el && !on) return;
   if (!el) { el = document.createElement('div'); el.id = 'netbar'; el.textContent = 'Verbindung weg – verbinde neu …'; document.body.appendChild(el); }
-  el.classList.toggle('show', !!on);
+  // nur anzeigen, wenn wirklich keine offene Verbindung da ist
+  el.classList.toggle('show', !!on && !(ws && ws.readyState === 1 && Date.now() - lastMsgAt < 30000));
 }
 
 // Handy war gesperrt / App im Hintergrund: sofort prüfen, ob die Verbindung noch lebt
@@ -133,15 +148,15 @@ function ensureConnected() {
     try { ws.send('{"t":"ping"}'); } catch (e) {}
     clearTimeout(pongTimer);
     pongTimer = setTimeout(() => {
+      if (Date.now() - lastMsgAt < 6000) return;   // es kam inzwischen etwas an – alles gut
       try { ws.onclose = null; ws.close(); } catch (e) {}
       retry = 0; netBar(true); connect(code, pendingCreate);
-    }, 2500);
+    }, 6000);
   }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ensureConnected(); });
 window.addEventListener('pageshow', ensureConnected);
 window.addEventListener('online', ensureConnected);
-window.addEventListener('focus', ensureConnected);
 
 function send(obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
